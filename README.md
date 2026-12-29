@@ -1,0 +1,129 @@
+# Nepali clip transcription
+
+This project transcribes Nepali audio clips locally with Hugging Face Transformers. The default runner uses `openai/whisper-large-v3-turbo`; three additional local runners are available for model comparison. Audio files are read recursively from `clips/` and results are checkpointed to CSV after each clip.
+
+## Setup (Windows PowerShell)
+
+```powershell
+py -m venv .venv-local-asr
+.\.venv-local-asr\Scripts\Activate.ps1
+py -m pip install -r requirements.txt
+```
+
+Each model is downloaded from Hugging Face on its first run and cached locally, so an internet connection is needed for the initial download. Later runs use the local cache. PyTorch CUDA is used when available for runners configured with automatic device selection. The Wav2Vec2 runner defaults to CUDA and can be switched to CPU with `--device cpu`.
+
+## Transcribe clips
+
+Run the default Whisper model:
+
+```powershell
+py .\transcribe.py
+```
+
+Available runners and their default output files:
+
+| Runner | Model | Output CSV | Default device |
+| --- | --- | --- | --- |
+| `transcribe.py` | `openai/whisper-large-v3-turbo` | `transcripts_whisper_large_v3_turbo.csv` | Automatic |
+| `transcribe_dragneel_nepali.py` | `Dragneel/whisper-small-nepali` | `transcripts_dragneel_nepali.csv` | Automatic |
+| `transcribe_ngo_nepali_v2.py` | NGO Nepali Whisper v2 | `transcripts_ngo_nepali_v2.csv` | CUDA |
+| `transcribe_wav2vec2_nepali.py` | `sumanpaudel1997/nepali-asr-xlsr-53` | `transcripts_wav2vec2_nepali.csv` | CUDA |
+
+Wav2Vec2 uses a Nepali-finetuned XLS-R CTC checkpoint. Its model card describes the training data and published benchmark results: [Nepali ASR XLS-R 53](https://huggingface.co/sumanpaudel1997/nepali-asr-xlsr-53).
+
+Examples for selecting a model, device, clip limit, or paths:
+
+```powershell
+py .\transcribe_wav2vec2_nepali.py --device cuda
+py .\transcribe_wav2vec2_nepali.py --device cpu
+py .\transcribe.py --limit 10
+py .\transcribe.py --input-dir .\clips --output .\transcripts_whisper_large_v3_turbo.csv
+```
+
+Successful rows are skipped on reruns and failed rows are retried. Each CSV row stores the clip filename, transcript, status, and error text. If Windows reports `PermissionError` while replacing a CSV, close that CSV in Excel or another app and rerun the command. The runner retries brief file locks; the last successfully saved checkpoint remains available if the file stays locked.
+
+## CUDA on Windows
+
+The generic `torch` requirement can install a CPU-only build. To reinstall the CUDA build in the activated environment on the RTX 4060 setup, run:
+
+```powershell
+python -m pip install --upgrade --force-reinstall torch==2.12.0 torchvision==0.27.0 --index-url https://download.pytorch.org/whl/cu132
+```
+
+Confirm CUDA is visible before selecting it:
+
+```powershell
+python -c "import torch; print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CUDA unavailable')"
+```
+
+## Ground-truth evaluation (TSV_files, 2026-12-29)
+
+The current four CSV files each contain 1,873 rows. Every row is marked `done`, and no transcript is empty.
+
+| Model output | Rows | Done | Failed | Empty transcripts |
+| --- | ---: | ---: | ---: | ---: |
+| `transcripts_whisper_large_v3_turbo.csv` | 1,873 | 1,873 | 0 | 0 |
+| `transcripts_dragneel_nepali.csv` | 1,873 | 1,873 | 0 | 0 |
+| `transcripts_ngo_nepali_v2.csv` | 1,873 | 1,873 | 0 | 0 |
+| `transcripts_wav2vec2_nepali.csv` | 1,873 | 1,873 | 0 | 0 |
+
+The reference files are in `TSV_files/`. Each model CSV has 1,873 completed rows. `validated.tsv` contains 1,207 clips, including every clip in `dev.tsv`, `test.tsv`, and `train.tsv`. Those three splits are disjoint and cover 989 clips. The remaining 218 validated clips are not in those named splits.
+
+### Held-out test split
+
+`test.tsv` is the clearest split for comparing the models on held-out reference clips. All 290 test clips matched each model CSV.
+
+| Model output | Exact normalized matches | WER | CER |
+| --- | ---: | ---: | ---: |
+| `transcripts_whisper_large_v3_turbo.csv` | 0 / 290 (0.00%) | 98.81% | 53.99% |
+| `transcripts_dragneel_nepali.csv` | 1 / 290 (0.34%) | 78.04% | 28.43% |
+| `transcripts_ngo_nepali_v2.csv` | 88 / 290 (30.34%) | 24.91% | 5.79% |
+| `transcripts_wav2vec2_nepali.csv` | 8 / 290 (2.76%) | 58.46% | 11.17% |
+
+### All validated references
+
+This broader score uses all 1,207 rows in `validated.tsv`, not only the named test split.
+
+| Model output | Exact normalized matches | WER | CER |
+| --- | ---: | ---: | ---: |
+| `transcripts_whisper_large_v3_turbo.csv` | 9 / 1,207 (0.75%) | 93.63% | 48.49% |
+| `transcripts_dragneel_nepali.csv` | 16 / 1,207 (1.33%) | 73.72% | 24.49% |
+| `transcripts_ngo_nepali_v2.csv` | 363 / 1,207 (30.07%) | 24.85% | 5.66% |
+| `transcripts_wav2vec2_nepali.csv` | 93 / 1,207 (7.71%) | 56.93% | 10.92% |
+
+Across both scopes, NGO Nepali v2 has the lowest WER and CER and the most exact normalized matches. Wav2Vec2 is second by WER/CER; its CER is much lower than Whisper and Dragneel, but it still has substantial word-level errors. Whisper and Dragneel have high error rates against these references. These are corpus-level edit-rate scores; WER can exceed 100% when insertions add more word errors than the number of reference words.
+
+### Other Common Voice categories
+
+`invalidated.tsv` and `other.tsv` cover the remaining 666 clips, but they are not the validated reference set. Their transcripts can be useful for exploratory checks; scores below should not be treated as reliable accuracy rankings.
+
+| Model output | Invalidated WER / CER (90 clips) | Other WER / CER (576 clips) |
+| --- | ---: | ---: |
+| `transcripts_whisper_large_v3_turbo.csv` | 96.47% / 65.00% | 107.76% / 60.30% |
+| `transcripts_dragneel_nepali.csv` | 77.39% / 30.34% | 69.48% / 31.79% |
+| `transcripts_ngo_nepali_v2.csv` | 47.35% / 17.35% | 29.30% / 8.64% |
+| `transcripts_wav2vec2_nepali.csv` | 68.90% / 20.99% | 57.67% / 12.37% |
+
+### How the scores were calculated
+
+The evaluator joins rows by clip basename. It normalizes text with Unicode NFC, removes zero-width joiners and punctuation, and normalizes whitespace. Exact match means the entire normalized hypothesis equals the normalized reference. WER uses whitespace-delimited words; CER compares characters after spaces are removed. WER and CER are micro-averaged by summing edit counts and reference units across matched clips. Failed transcripts are counted as empty hypotheses.
+
+Reproduce the test-split evaluation:
+
+```powershell
+python .\evaluate_transcripts.py --references .\TSV_files\test.tsv
+```
+
+Score all four models against the full validated set:
+
+```powershell
+python .\evaluate_transcripts.py --references .\TSV_files\validated.tsv
+```
+
+The evaluator scores all four model CSVs by default. To score one model, add `--transcripts`:
+
+```powershell
+python .\evaluate_transcripts.py --references .\TSV_files\test.tsv --transcripts .\transcripts_wav2vec2_nepali.csv
+```
+
+The included TSVs are from Common Voice and may overlap with model training data. The results show correctness against these provided references; they do not establish performance on unseen speakers or unseen sentences.
