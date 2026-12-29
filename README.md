@@ -67,7 +67,7 @@ The current four CSV files each contain 1,873 rows. Every row is marked `done`, 
 | `transcripts_ngo_nepali_v2.csv` | 1,873 | 1,873 | 0 | 0 |
 | `transcripts_wav2vec2_nepali.csv` | 1,873 | 1,873 | 0 | 0 |
 
-The reference files are in `TSV_files/`. Each model CSV has 1,873 completed rows. `validated.tsv` contains 1,207 clips, including every clip in `dev.tsv`, `test.tsv`, and `train.tsv`. Those three splits are disjoint and cover 989 clips. The remaining 218 validated clips are not in those named splits.
+The reference files in `TSV_files/` come from the [Common Voice 28 Nepali dataset on Mozilla Data Collective](https://mozilladatacollective.com/datasets/cmxntzxrv005s06mnkb8ycz8q). Each model CSV has 1,873 completed rows. `validated.tsv` contains 1,207 clips, including every clip in `dev.tsv`, `test.tsv`, and `train.tsv`. Those three splits are disjoint and cover 989 clips. The remaining 218 validated clips are not in those named splits.
 
 ### Held-out test split
 
