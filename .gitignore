@@ -7,3 +7,4 @@ transcripts.csv.tmp
 transcripts_dragneel_nepali.csv.tmp
 transcripts_ngo_nepali_v2.csv.tmp
 transcripts_wav2vec2_nepali.csv.tmp
+transcripts_dragneel_whisper_medium.csv.tmp

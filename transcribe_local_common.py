@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import os
 import sys
 import time
 from pathlib import Path
@@ -12,6 +13,26 @@ from typing import Any
 
 SUPPORTED_EXTENSIONS = {".mp3", ".wav", ".m4a", ".ogg", ".flac", ".webm", ".mp4", ".mpeg", ".mpga"}
 FIELDS = ("filename", "transcript", "status", "error")
+_DLL_DIRECTORY_HANDLES: list[Any] = []
+
+
+def add_nvidia_cublas_dll_directory() -> None:
+    """Expose the optional NVIDIA PyPI cuBLAS wheel to Windows DLL loading."""
+    if os.name != "nt" or not hasattr(os, "add_dll_directory"):
+        return
+    try:
+        import nvidia.cublas
+    except ImportError:
+        return
+
+    for package_path in nvidia.cublas.__path__:
+        dll_directory = Path(package_path) / "bin"
+        if dll_directory.is_dir():
+            dll_path = str(dll_directory)
+            current_path = os.environ.get("PATH", "")
+            if dll_path.lower() not in {entry.lower() for entry in current_path.split(os.pathsep)}:
+                os.environ["PATH"] = dll_path + os.pathsep + current_path
+            _DLL_DIRECTORY_HANDLES.append(os.add_dll_directory(str(dll_directory)))
 
 
 def read_results(path: Path) -> dict[str, dict[str, str]]:
@@ -82,7 +103,43 @@ def load_transcriber(
     device: str,
     language: str | None = None,
     architecture: str = "seq2seq",
+    backend: str = "transformers",
 ):
+    if backend == "faster-whisper":
+        add_nvidia_cublas_dll_directory()
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as exc:
+            raise RuntimeError(
+                "faster-whisper is required for this CTranslate2 checkpoint. "
+                "Install it with: python -m pip install -r requirements.txt"
+            ) from exc
+
+        # Auto intentionally selects CPU here: PyTorch's CUDA availability does
+        # not guarantee that CTranslate2's separate CUDA libraries are installed.
+        if device == "auto":
+            device = "cpu"
+        compute_type = "int8" if device == "cpu" else "int8_float16"
+        print(
+            f"Loading {model_id} on {device} with {compute_type} "
+            "(first run may download model files)...",
+            flush=True,
+        )
+        model = WhisperModel(model_id, device=device, compute_type=compute_type)
+
+        class FasterWhisperAdapter:
+            def __call__(self, inputs: dict[str, Any], generate_kwargs: dict[str, Any] | None = None):
+                kwargs = dict(generate_kwargs or {})
+                if language and "language" not in kwargs:
+                    kwargs["language"] = language
+                segments, _info = model.transcribe(inputs["raw"], **kwargs)
+                return {"text": "".join(segment.text for segment in segments)}
+
+        return FasterWhisperAdapter()
+
+    if backend != "transformers":
+        raise ValueError(f"Unsupported inference backend: {backend}")
+
     try:
         import torch
         from transformers import AutoModelForCTC, AutoModelForSpeechSeq2Seq, AutoProcessor, pipeline
@@ -129,6 +186,7 @@ def main(
     language: str | None = None,
     default_device: str = "auto",
     architecture: str = "seq2seq",
+    backend: str = "transformers",
 ) -> int:
     parser = argparse.ArgumentParser(description=f"Transcribe Nepali audio locally with {model_id}.")
     parser.add_argument("--input-dir", type=Path, default=Path("clips"), help="Folder containing audio clips")
@@ -161,7 +219,7 @@ def main(
         return 0
 
     try:
-        transcriber = load_transcriber(model_id, args.device, language, architecture)
+        transcriber = load_transcriber(model_id, args.device, language, architecture, backend)
     except Exception as exc:
         print(f"Could not load model: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

@@ -13,6 +13,7 @@ DEFAULT_TRANSCRIPTS = (
     "transcripts_dragneel_nepali.csv",
     "transcripts_ngo_nepali_v2.csv",
     "transcripts_wav2vec2_nepali.csv",
+    "transcripts_dragneel_whisper_medium.csv",
 )
 
 
@@ -123,7 +124,7 @@ def main() -> int:
                         help="Common Voice TSVs with `path` and `sentence` columns")
     parser.add_argument("--transcripts", nargs="+", type=Path,
                         default=[Path(path) for path in DEFAULT_TRANSCRIPTS],
-                        help="Transcript CSVs to score (default: all four model outputs)")
+                        help="Transcript CSVs to score (default: all five model outputs)")
     args = parser.parse_args()
 
     try:
